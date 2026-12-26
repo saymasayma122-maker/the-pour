@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Pour</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:linear-gradient(#173f63,#0b1f33) fixed;color:#f0f7ff;font:17px system-ui,sans-serif;text-align:center}
+#app{max-width:420px;margin:auto;padding:20px}
+h1{color:#ffd166;font-size:36px}
+button,input{font:inherit;border:0;border-radius:24px;padding:13px 18px;margin:4px}
+button{background:#ffd166;color:#102a43;font-weight:700}
+button:disabled,button.q{background:#285579;color:#f0f7ff}
+input{width:100%;margin:4px 0;background:#285579;color:#fff}
+input::placeholder{color:#bcd3e8}
+input[type=range]{accent-color:#38bdf8;padding:0}
+.card{background:#1f4568;border-radius:16px;padding:10px;margin:8px 0}
+.row{display:flex;justify-content:center;align-items:flex-end}
+.row div{width:58px;font-size:13px;overflow-wrap:anywhere}
+.bottle,.glass{display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;border:3px solid #f0f7ff;margin:8px auto}
+.bottle{width:70px;height:130px;border-radius:18px}
+.glass{width:40px;height:140px;border-top:0;border-radius:0 0 10px 10px}
+i{display:block;background:#38bdf8}
+.glass i{animation:fill .8s ease-out}
+@keyframes fill{from{height:0}}
+b.big{display:block;font-size:40px}
+</style></head><body><div id="app"></div>
+<script>
+const URL_='https://wgqljstzyqaylhtycaed.supabase.co/rest/v1/rpc/',KEY='sb_publishable_NqT2i9KxiIGueo7hpv8sew_xC067Eja';
+const app=document.getElementById('app');
+let token=null,S=null,shown='',amt=0,amtRound=0,name='';
+try{token=localStorage.getItem('pour');name=localStorage.getItem('pourName')||''}catch(e){}
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+async function rpc(fn,body){
+ const r=await fetch(URL_+fn,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const t=await r.text(),d=t?JSON.parse(t):null;
+ if(!r.ok)throw new Error(d&&d.message||'Connection problem');
+ return d}
+function welcome(){app.innerHTML='<div style="font-size:90px">🥛</div><h1>The Pour</h1><p>Pour more than your friends. Waste less than you dare.</p><button onclick="home()">Enter</button>'}
+function home(){token=null;S=null;shown='';
+ app.innerHTML=`<h1>The Pour</h1><input id="n" maxlength="14" placeholder="Your username" value="${esc(name)}">
+ <div class="card"><p>Bottle size for your party</p><select id="c" style="font:inherit;padding:10px;border-radius:12px"><option>1000</option><option>2000</option><option>3000</option></select> ml<p><button onclick="enter(false)">Create party</button></p></div>
+ <div class="card"><input id="code" maxlength="5" placeholder="Room code" autocapitalize="characters"><button onclick="enter(true)">Join party</button></div>`}
+async function enter(join){
+ name=n.value.trim();
+ try{const d=join?await rpc('join_room',{p_code:code.value,p_name:name}):await rpc('create_room',{p_name:name,p_capacity:+c.value});
+  token=d.token;try{localStorage.setItem('pour',token);localStorage.setItem('pourName',name)}catch(e){}
+  poll()}catch(e){alert(e.message)}}
+function leave(){if(!confirm('Leave this room? You cannot come back.'))return;try{localStorage.removeItem('pour')}catch(e){}home()}
+async function act(a){if(a=='end'&&!confirm('End the game for everyone?'))return;try{await rpc('host_action',{p_token:token,p_action:a});poll()}catch(e){alert(e.message)}}
+async function lock(){try{await rpc('lock_pour',{p_token:token,p_ml:amt});poll()}catch(e){alert(e.message)}}
+function step(d){const me=S.players.find(p=>p.seat==S.you);amt=Math.max(0,Math.min(me.water,amt+d));r.value=amt;v.textContent=amt}
+async function poll(){
+ if(!token)return;const mine=token;
+ try{const d=await rpc('get_state',{p_token:mine});if(mine!=token)return;S=d;draw()}
+ catch(e){if(e.message=='Unknown player'){try{localStorage.removeItem('pour')}catch(x){}home()}}}
+const status=p=>p.place?'finished #'+p.place:p.out_round?'out of water':'playing';
+const board=()=>'<div class="card"><b>Leaderboard</b>'+[...S.players].sort((a,b)=>b.points-a.points).map(p=>`<p>${esc(p.name)}: ${p.points} pts, ${status(p)}${S.spectator&&S.status=='playing'?`<br><small>${p.water} ml left${p.pour!=null?', poured '+p.pour+' ml':''}</small>`:''}</p>`).join('')+'</div>';
+function final(){
+ const g=p=>p.place?0:p.out_round?2:1;
+ const cmp=(a,b)=>g(a)-g(b)||(g(a)==0?a.place-b.place:b.points-a.points||(g(a)==2?b.out_round-a.out_round:0));
+ const s=[...S.players].sort(cmp);let place=1;
+ return '<h1>Final results</h1>'+s.map((p,i)=>{if(i&&cmp(s[i-1],p))place=i+1;return `<div class="card">${place}. ${esc(p.name)}, ${p.points} points</div>`}).join('')+'<button onclick="leave()">New party</button>'}
+function draw(){
+ const key=JSON.stringify({...S,seconds_left:0});
+ if(key==shown){const t=document.getElementById('t');if(t)t.textContent=S.seconds_left;return}
+ shown=key;
+ const me=S.players.find(p=>p.seat==S.you),host=S.you==1;
+ if(S.status=='ended'){app.innerHTML=final();return}
+ let h='';
+ if(S.status=='waiting'){
+  h=`<p>Room code</p><h1>${S.code}</h1><p>${S.players.length} of 6 players, ${S.capacity} ml bottles</p>`+S.players.map(p=>`<div class="card">${esc(p.name)}${p.seat==1?' (host)':''}</div>`).join('')+
+  '<p>Games</p><div class="card">The Pour</div><button disabled>More games coming soon</button><p>'+
+  (host?`<button ${S.players.length<2?'disabled':''} onclick="act('start')">Start game</button>`:'Waiting for the host to start…')+'</p>'
+ }else{
+  h=`<p>Room ${S.code}, round ${S.round}${S.paused?', paused':''}</p>`;
+  if(S.reveal){
+   const w=S.players.find(p=>p.seat==S.reveal.winner);
+   h+='<div class="row">'+S.reveal.glasses.map(x=>`<div><span class="glass"><i style="height:${x.level*85}%"></i></span>${esc(x.name)}${x.ml!=null?'<br>'+x.ml+' ml':''}</div>`).join('')+'</div>'+
+   `<h2>${w?esc(w.name)+' poured the most and wins this round!':'It’s a draw! Nobody earns a point this round.'}</h2>`+(S.spectator?'':`<p>You have ${me.water} ml left</p>`)
+  }else{
+   h+=`<p><span id="t">${S.seconds_left}</span> seconds left</p>`;
+   if(S.spectator)h+='<h2>You are spectating</h2>';
+   else if(me.pour!=null)h+=`<h2>Locked in: ${me.pour} ml</h2><p>Waiting for others…</p>`;
+   else{
+    if(amtRound!=S.code+S.round){amtRound=S.code+S.round;amt=0}
+    h+=`<div class="bottle"><i style="height:${me.water/S.capacity*100}%"></i></div><p>${me.water} ml in your bottle</p><b class="big"><span id="v">${amt}</span> ml</b><input type="range" id="r" min="0" max="${me.water}" value="${amt}" aria-label="Amount to pour" oninput="amt=+this.value;v.textContent=amt">`+
+    [-10,-1,1,10].map(d=>`<button class="q" onclick="step(${d})">${d>0?'+':''}${d}</button>`).join('')+'<p><button onclick="lock()">Lock in</button></p>'}
+  }
+  h+=board();
+  if(host)h+=`<button class="q" onclick="act('pause')">${S.paused?'Resume':'Pause'}</button><button class="q" onclick="act('end')">End game</button>`
+ }
+ app.innerHTML=h+'<p><button class="q" onclick="leave()">Leave</button></p>'}
+(async function loop(){await poll();setTimeout(loop,1000)})();
+if(!token)welcome();
+</script></body></html>
